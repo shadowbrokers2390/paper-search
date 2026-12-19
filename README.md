@@ -8,6 +8,7 @@ Search about 20,000 recent machine-learning papers from arXiv by meaning. Ask "h
 2. **Embed.** `build_index.py` runs each title and abstract through a small language model (`all-MiniLM-L6-v2`). The model turns text into a list of 384 numbers, called an embedding. Texts with similar meaning get similar numbers.
 3. **Search.** Your question goes through the same model. `search.py` compares its embedding with every paper's embedding using cosine similarity (how closely two vectors point the same way) and returns the closest matches.
 4. **Serve.** `app.py` is a FastAPI server with a search page and a JSON API.
+5. **Similar papers.** To find papers like one you already have, the search uses that paper's stored embedding as the question and leaves the paper itself out of the results.
 
 ## Run it
 
@@ -41,6 +42,21 @@ Or call the API:
 ```
 GET /api/search?q=protein+folding&k=5
 ```
+
+## Find similar papers
+
+Every result on the search page has a **Similar papers** button. It shows the papers whose embeddings sit closest to that paper's own embedding.
+
+You can also paste a whole abstract into the search box, for example your own project idea, to check what has already been published on it.
+
+From the API, give an arXiv ID or link:
+
+```
+GET /api/similar?id=2401.00001&k=5
+GET /api/similar?id=https://arxiv.org/abs/2401.00001v2
+```
+
+It returns `{"paper": ..., "results": [...]}`, or a 404 if the paper isn't in the index.
 
 ## Options
 

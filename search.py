@@ -1,5 +1,6 @@
 """Load the paper index and find papers by meaning. Run directly for a quick search from the terminal."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -28,6 +29,18 @@ def top_k(embeddings, query_vec, k):
     return [(int(i), float(scores[i])) for i in best]
 
 
+def similar_rows(embeddings, row, k):
+    """top_k using one paper's own vector, with that paper left out."""
+    return [(i, s) for i, s in top_k(embeddings, embeddings[row], k + 1) if i != row][:k]
+
+
+def normalize_id(text):
+    """Accept '2401.00001', '2401.00001v2' or an arxiv.org abs/pdf link; return '2401.00001'."""
+    text = re.sub(r"^.*arxiv\.org/(abs|pdf)/", "", text.strip())
+    text = re.sub(r"\.pdf$", "", text)
+    return re.sub(r"v\d+$", "", text)
+
+
 class Index:
     def __init__(self, data_dir=DATA):
         from sentence_transformers import SentenceTransformer  # slow import, kept out of the tests
@@ -36,11 +49,22 @@ class Index:
         self.embeddings = np.load(data_dir / "embeddings.npy")
         if len(self.papers) != len(self.embeddings):
             raise RuntimeError("papers.jsonl and embeddings.npy are out of sync: run build_index.py again")
+        self.row_by_id = {normalize_id(p["id"]): i for i, p in enumerate(self.papers)}
         self.model = SentenceTransformer(MODEL)
+
+    def _results(self, ranked):
+        return [dict(self.papers[i], score=round(s, 4)) for i, s in ranked]
 
     def search(self, query, k=10):
         vec = self.model.encode([query], normalize_embeddings=True)[0]
-        return [dict(self.papers[i], score=round(s, 4)) for i, s in top_k(self.embeddings, vec, k)]
+        return self._results(top_k(self.embeddings, vec, k))
+
+    def similar(self, paper_id, k=10):
+        """Return (paper, papers most like it), or None if the paper isn't in the index."""
+        row = self.row_by_id.get(normalize_id(paper_id))
+        if row is None:
+            return None
+        return self.papers[row], self._results(similar_rows(self.embeddings, row, k))
 
 
 if __name__ == "__main__":

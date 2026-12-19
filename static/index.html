@@ -28,14 +28,16 @@
   li a:hover { text-decoration: underline; }
   .meta { color: var(--muted); font-size: 14px; margin: 2px 0 6px; }
   .abs { margin: 0; font-size: 15px; }
+  button.similar { background: none; color: var(--accent); padding: 0; margin-top: 6px; font-size: 14px; }
+  button.similar:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <main>
   <h1>Paper search</h1>
-  <p class="sub">Ask a question in plain English. Results are matched by meaning, not keywords.</p>
+  <p class="sub">Ask a question or paste a whole abstract. Results are matched by meaning, not keywords.</p>
   <form>
-    <input name="q" type="search" placeholder="how do diffusion models generate images?" aria-label="Search papers" autofocus>
+    <input name="q" type="search" placeholder="how do diffusion models generate images?" aria-label="Search papers or paste an abstract" autofocus>
     <button type="submit">Search</button>
   </form>
   <p id="status" role="status"></p>
@@ -54,31 +56,48 @@
     return node;
   }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const q = input.value.trim();
-    if (!q) return;
+  function render(results) {
+    list.replaceChildren();
+    for (const p of results) {
+      const item = el('li');
+      const link = el('a', '', p.title);
+      link.href = `https://arxiv.org/abs/${encodeURIComponent(p.id)}`;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const authors = p.authors.slice(0, 3).join(', ') + (p.authors.length > 3 ? ' et al.' : '');
+      const abs = p.abstract.length > 320 ? p.abstract.slice(0, 320) + '…' : p.abstract;
+      const more = el('button', 'similar', 'Similar papers');
+      more.type = 'button';
+      more.addEventListener('click', () => showSimilar(p.id));
+      item.append(link, el('p', 'meta', `${authors} · ${p.published} · match ${p.score.toFixed(2)}`), el('p', 'abs', abs), more);
+      list.append(item);
+    }
+  }
+
+  async function load(url, describe) {
     statusEl.textContent = 'Searching…';
     list.replaceChildren();
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&k=15`);
-      if (!res.ok) throw new Error(`server returned ${res.status}`);
-      const { results } = await res.json();
-      statusEl.textContent = results.length ? `${results.length} closest papers` : 'No papers found.';
-      for (const p of results) {
-        const item = el('li');
-        const link = el('a', '', p.title);
-        link.href = `https://arxiv.org/abs/${encodeURIComponent(p.id)}`;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        const authors = p.authors.slice(0, 3).join(', ') + (p.authors.length > 3 ? ' et al.' : '');
-        const abs = p.abstract.length > 320 ? p.abstract.slice(0, 320) + '…' : p.abstract;
-        item.append(link, el('p', 'meta', `${authors} · ${p.published} · match ${p.score.toFixed(2)}`), el('p', 'abs', abs));
-        list.append(item);
-      }
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(res.status === 404 ? 'paper not found in the index' : `server returned ${res.status}`);
+      const data = await res.json();
+      statusEl.textContent = data.results.length ? describe(data) : 'No papers found.';
+      render(data.results);
+      window.scrollTo({ top: 0 });
     } catch (err) {
       statusEl.textContent = `Search failed: ${err.message}`;
     }
+  }
+
+  function showSimilar(id) {
+    load(`/api/similar?id=${encodeURIComponent(id)}&k=15`, (d) => `Papers similar to “${d.paper.title}”`);
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = input.value.trim().slice(0, 2000); // the API's limit; a pasted abstract fits
+    if (!q) return;
+    load(`/api/search?q=${encodeURIComponent(q)}&k=15`, (d) => `${d.results.length} closest papers`);
   });
 </script>
 </body>

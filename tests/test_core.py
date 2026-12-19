@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fetch import parse  # noqa: E402
-from search import top_k  # noqa: E402
+from search import normalize_id, similar_rows, top_k  # noqa: E402
 
 SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -35,6 +35,17 @@ def test_top_k():
     assert top_k(emb, q, 0) == []
 
 
+def test_similar_rows():
+    emb = np.array([[1, 0], [0.8, 0.6], [0, 1]], dtype=np.float32)
+    assert [i for i, _ in similar_rows(emb, 0, 2)] == [1, 2]  # the paper itself is left out
+    assert [i for i, _ in similar_rows(emb, 0, 10)] == [1, 2]
+
+
+def test_normalize_id():
+    for raw in ["2401.00001", "2401.00001v2", " https://arxiv.org/abs/2401.00001v3 ", "arxiv.org/pdf/2401.00001v1.pdf"]:
+        assert normalize_id(raw) == "2401.00001", raw
+
+
 def test_parse():
     papers = parse(SAMPLE)
     assert len(papers) == 1  # the error entry is skipped
@@ -48,5 +59,7 @@ def test_parse():
 
 if __name__ == "__main__":
     test_top_k()
+    test_similar_rows()
+    test_normalize_id()
     test_parse()
     print("all checks passed")
